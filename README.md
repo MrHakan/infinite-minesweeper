@@ -35,7 +35,7 @@ The board settings panel has optional sound and grid lines. Finished runs includ
 - New cells must be revealed from the explored frontier, so progress expands continuously instead of teleporting across the world.
 - One mine ends the run.
 - Clicking an already-revealed numbered cell performs classic Minesweeper **chording**: when its adjacent flag count matches the number, every other covered neighbor opens at once. Incorrect flag placement can still expose a mine and end the run.
-- Active runs, compact chunk state, settings, and up to 100 finished runs are stored in `localStorage`. The archive summarizes the retained runs and displays the most recent 12.
+- Active runs, compact chunk state, settings, and up to 100 finished runs are stored in `localStorage`. The archive summarizes the retained runs and displays the most recent 12, which can still be shared after leaving the results screen while their replay codes fit in a 1,000,000-character budget.
 - Runs pause in menus, help dialogs, and hidden tabs. Autosaves do not reset input timing, so the action replay and final result use the same active time.
 - Existing v1 saves, chord actions, mine layout, scoring and replay codes remain compatible. A run saved by an older version can resume in the new interface.
 - Rendering uses one `<canvas>` and redraws only when dirty; there is no DOM node per cell and no continuous animation loop.
@@ -49,7 +49,9 @@ https://gist.github.com/MrHakan/02990dee7192a0419aeb0b208b54b02d
 
 When a run ends, **Share with people** copies an `IM1...` replay code and opens the Gist. Paste the code as a comment. The Stats screen fetches Gist comments, extracts codes, deterministically replays every action, recomputes the result, and only ranks matching runs.
 
-Filters include score / cleared cells / survival / exploration radius, time window, player search, and best-run-per-player deduplication.
+Reposting the same replay code does not create a second entry: only the comment that has held it longest is ranked.
+
+Filters include today's daily world, score / cleared cells / survival / exploration radius, time window, player search, and best-run-per-player deduplication.
 
 ## Anti-cheat model
 
@@ -57,6 +59,7 @@ This is a static GitHub Pages app, so no browser-only technique can make cheatin
 
 - leaderboard entries contain the compact action replay, not a trusted raw score;
 - posted results are recomputed from deterministic game rules;
+- an identical replay posted by several people is credited once (an altered, re-signed copy is not detected);
 - the share payload includes an integrity digest;
 - replay validation rejects impossible frontier jumps, post-death actions, malformed actions, result mismatches, and sustained machine-speed click streams;
 - gameplay state is module-scoped rather than attached to `window`;
@@ -74,7 +77,7 @@ python3 -m http.server 8080
 npm test
 ```
 
-Open `http://localhost:8080`. Tests cover chording, compact action encoding, session timing across autosaves and pauses, replay verification, UTC daily seeds, seed validation, camera recovery, and chunk persistence.
+Open `http://localhost:8080`. Tests cover chording, compact action encoding, session timing across autosaves and pauses, replay verification, reposted replays, archived replay limits, UTC daily seeds, seed validation, camera recovery, and chunk persistence.
 
 The renderer caches viewport dimensions once per frame and uses constant-cost live score counters. Final flag accuracy is computed only when a run ends, rather than scanning explored chunks during every pan or HUD update.
 

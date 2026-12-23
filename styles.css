@@ -138,11 +138,13 @@ kbd { font-size: 11px; font-weight: 600; color: var(--ink); }
 .historyRow > span { color: var(--muted); padding-top: 3px; }
 .historyRow strong { display: block; font-size: 20px; color: var(--accent); margin-bottom: 5px; }
 .historyRow small { color: var(--muted); font-size: 10px; }
-.historyRow button { min-height: 32px; padding: 5px 8px; align-self: center; font-size: 11px; }
+.historyActions { display: grid; gap: 5px; align-self: center; }
+.historyRow button { min-height: 32px; padding: 5px 8px; font-size: 11px; }
 .filters { display: flex; flex-wrap: wrap; gap: 7px; }
 .filters select, .filters input { border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: 4px; padding: 10px; font-size: 12px; min-height: 44px; }
 .filters input { flex: 1; min-width: 140px; }
 .check { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12px; }
+.check input { flex: none; min-width: 0; min-height: 0; padding: 0; }
 .statusText { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .tableWrap { overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 table { border-collapse: collapse; width: 100%; min-width: 530px; }
