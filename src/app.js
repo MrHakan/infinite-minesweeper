@@ -3,6 +3,7 @@ import {
   createShareCode, verifyShareCode, randomSeed
 } from './core.js';
 import { PlayClock, dailyWorld, parseSeed, sanitizeCamera } from './session.js';
+import { SHAREABLE_RUNS, creditReplays, trimReplays } from './leaderboard.js';
 
 const GIST_ID = '02990dee7192a0419aeb0b208b54b02d';
 const GIST_URL = `https://gist.github.com/MrHakan/${GIST_ID}`;
@@ -213,9 +214,9 @@ async function endRun(hitX, hitY) {
   clock.pause(); run.dead = true; run.hit = { x: hitX, y: hitY };
   clearTimeout(saveTimer); removeSave();
   endedResult = makeResult(world, recordedElapsed, actions.length);
-  const history = historyData();
-  history.unshift({ ...endedResult, seed: run.seed, mode: run.mode, day: run.day, at: new Date().toISOString() });
-  saveJson(HISTORY_KEY, history.slice(0, 100));
+  const history = historyData(), at = new Date().toISOString();
+  history.unshift({ ...endedResult, seed: run.seed, mode: run.mode, day: run.day, at });
+  saveJson(HISTORY_KEY, trimReplays(history.slice(0, 100)));
   $('#saveStatus').textContent = 'Run complete';
   $('#deathScore').textContent = endedResult.score.toLocaleString();
   $('#deathNote').textContent = `Mine at (${hitX}, ${hitY}) · seed ${run.seed}${run.mode === 'daily' ? ` · daily ${run.day}` : ''}`;
@@ -230,6 +231,8 @@ async function endRun(hitX, hitY) {
   const id = endingId;
   try {
     const code = await createShareCode(run.seed, actions, endedResult);
+    // Archive it even if the player has already moved on to another run.
+    saveJson(HISTORY_KEY, trimReplays(historyData().map(r => r?.at === at ? { ...r, code } : r)));
     if (id !== endingId) return;
     endedCode = code;
     $('#shareBtn').disabled = false;
@@ -256,6 +259,14 @@ async function shareRun() {
   window.open(GIST_URL, '_blank', 'noopener,noreferrer');
   try { await navigator.clipboard.writeText(endedCode); showToast('Replay copied. Paste it as a Gist comment.'); }
   catch { $('#shareCode').select(); showToast('Copy this replay and paste it as a Gist comment.'); }
+}
+async function shareArchivedRun(at) {
+  const code = historyData().find(r => r?.at === at)?.code;
+  if (!code) return;
+  try { await navigator.clipboard.writeText(code); }
+  catch { window.prompt('Copy this replay and paste it as a Gist comment:', code); }
+  window.open(GIST_URL, '_blank', 'noopener,noreferrer');
+  showToast('Paste the replay as a Gist comment to join the leaderboard.');
 }
 function formatTime(ms) {
   const s = Math.floor(Math.max(0, ms) / 1000);
@@ -460,7 +471,7 @@ function renderLocalHistory() {
   const cells = history.reduce((sum, r) => sum + (Number(r.revealed) || 0), 0);
   $('#archiveSummary').innerHTML = [['Finished runs', history.length], ['Best score', score.toLocaleString()], ['Archived cells', cells.toLocaleString()]].map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join('');
   if (!history.length) { box.innerHTML = '<div class="empty">Your first expedition is still ahead.<br>Finished runs will appear here.</div>'; return; }
-  box.innerHTML = history.slice(0, 12).map((r, i) => `<div class="historyRow"><span>${String(i + 1).padStart(2, '0')}</span><div><strong>${Number(r.score || 0).toLocaleString()}</strong><small>${Number(r.revealed || 0).toLocaleString()} cells · ${formatTime(Number(r.elapsedMs) || 0)}<br>${r.mode === 'daily' ? 'DAILY · ' : ''}SEED ${escapeHtml(r.seed)}</small></div><button data-seed="${escapeHtml(r.seed)}" aria-label="Replay world seed ${escapeHtml(r.seed)}">Replay ↗</button></div>`).join('');
+  box.innerHTML = history.slice(0, SHAREABLE_RUNS).map((r, i) => `<div class="historyRow"><span>${String(i + 1).padStart(2, '0')}</span><div><strong>${Number(r.score || 0).toLocaleString()}</strong><small>${Number(r.revealed || 0).toLocaleString()} cells · ${formatTime(Number(r.elapsedMs) || 0)}<br>${r.mode === 'daily' ? 'DAILY · ' : ''}SEED ${escapeHtml(r.seed)}</small></div><div class="historyActions"><button data-seed="${escapeHtml(r.seed)}" aria-label="Replay world seed ${escapeHtml(r.seed)}">Replay ↗</button>${r.code ? `<button data-share="${escapeHtml(r.at)}" aria-label="Share run ${i + 1}, score ${Number(r.score || 0)}">Share ↗</button>` : ''}</div></div>`).join('');
 }
 
 async function fetchAllComments() {
@@ -496,7 +507,7 @@ async function loadLeaderboard(force = false) {
       if (!code || !c.user?.login) continue;
       const cacheKey = `${c.id}:${c.updated_at}:${code.slice(-20)}`;
       let verified = !force ? cache[cacheKey] : null;
-      if (!verified) {
+      if (!verified?.id) {
         verified = await verifyShareCode(code);
         if (verified.valid) cache[cacheKey] = verified;
       }
@@ -507,6 +518,9 @@ async function loadLeaderboard(force = false) {
           avatar: c.user.avatar_url,
           url: c.html_url,
           createdAt: c.created_at,
+          updatedAt: c.updated_at,
+          replay: verified.id,
+          seed: verified.seed,
           ...verified.result
         });
       }
@@ -517,9 +531,10 @@ async function loadLeaderboard(force = false) {
     }
     const trimmed = Object.fromEntries(Object.entries(cache).slice(-400));
     saveJson(LB_CACHE_KEY, trimmed);
-    leaderboardEntries = entries;
+    leaderboardEntries = creditReplays(entries);
     renderLeaderboard();
-    status.textContent = `${entries.length} replay-verified run${entries.length === 1 ? '' : 's'} from ${comments.length} comments.`;
+    const count = leaderboardEntries.length;
+    status.textContent = `${count} replay-verified run${count === 1 ? '' : 's'} from ${comments.length} comments.`;
   } catch (error) {
     console.warn(error);
     status.textContent = 'Could not load Gist comments. GitHub may be rate-limiting this browser.';
@@ -537,8 +552,9 @@ function renderLeaderboard() {
   const search = $('#playerFilter').value.trim().toLowerCase();
   const bestOnly = $('#bestOnly').checked;
   const now = Date.now();
+  const dailySeed = $('#worldFilter').value === 'daily' ? dailyWorld().seed : null;
   const age = period === '7d' ? 7*864e5 : period === '30d' ? 30*864e5 : Infinity;
-  entries = entries.filter(e => now - new Date(e.createdAt).getTime() <= age && (!search || e.user.toLowerCase().includes(search)));
+  entries = entries.filter(e => (dailySeed === null || e.seed === dailySeed) && now - new Date(e.createdAt).getTime() <= age && (!search || e.user.toLowerCase().includes(search)));
   const key = metric === 'cells' ? 'revealed' : metric === 'time' ? 'elapsedMs' : metric === 'distance' ? 'maxDistance' : 'score';
   entries.sort((a,b) => b[key] - a[key] || b.score - a.score || new Date(a.createdAt) - new Date(b.createdAt));
   if (bestOnly) {
@@ -570,6 +586,8 @@ $('#seedForm').addEventListener('submit', e => {
   $('#seedInput').removeAttribute('aria-invalid'); requestRun({ seed, mode: 'seed' });
 });
 $('#localHistory').addEventListener('click', e => {
+  const shareButton = e.target.closest('button[data-share]');
+  if (shareButton) { shareArchivedRun(shareButton.dataset.share); return; }
   const button = e.target.closest('button[data-seed]');
   const seed = button ? parseSeed(button.dataset.seed) : null;
   if (seed !== null) requestRun({ seed, mode: 'seed' });
@@ -603,7 +621,7 @@ for (const [id, key] of [['gridToggle', 'grid'], ['soundToggle', 'sound']]) {
   $(`#${id}`).addEventListener('change', e => { settings[key] = e.target.checked; saveJson(SETTINGS_KEY, settings); markDirty(); });
 }
 $('#refreshLeaderboard').addEventListener('click', () => loadLeaderboard(true));
-for (const id of ['metricFilter', 'periodFilter', 'bestOnly']) $(`#${id}`).addEventListener('change', renderLeaderboard);
+for (const id of ['worldFilter', 'metricFilter', 'periodFilter', 'bestOnly']) $(`#${id}`).addEventListener('change', renderLeaderboard);
 $('#playerFilter').addEventListener('input', renderLeaderboard);
 window.addEventListener('resize', resize, { passive: true });
 document.addEventListener('visibilitychange', () => {

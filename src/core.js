@@ -416,7 +416,7 @@ export async function verifyShareCode(code) {
     if (result.score !== payload.s || result.revealed !== payload.r || result.maxDistance !== payload.d) {
       return { valid: false, reason: 'result-mismatch' };
     }
-    return { valid: true, result, seed: payload.seed >>> 0, actions: actions.length };
+    return { valid: true, id: expectedSig, result, seed: payload.seed >>> 0, actions: actions.length };
   } catch (error) {
     return { valid: false, reason: 'decode' };
   }
